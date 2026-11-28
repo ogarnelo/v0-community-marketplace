@@ -1,0 +1,5 @@
+# Wetudy Easy #231 — recuperación incremental
+
+Motor visual extraído del prototipo 2137e978 sobre main 70124ee0b24464e4743a4f945e31a99ca0bd9264. Reutiliza normalización de imágenes de servidor (elimina metadatos), modelo explícito sin fallback, máximo 2 imágenes de 2 MiB, 1200 tokens de salida, una llamada sin reintentos, store:false. No publica ni escribe en base de datos. Sin consumidor HTTP ni UI en este incremento: no se puede invocar desde producción. Antes de conectar: cuota atómica persistente por usuario y global antes de procesar imágenes, autorización, modelo y presupuesto verificados, revisión privacidad, pruebas de contrato y concurrencia, protección contra respuestas tardías en formulario. WhatsApp reutilizará el motor detrás de su propia autenticación y cuota común. No se ha llamado a proveedor.
+
+Continuidad #819: producción READY dpl_JAvet1geXdd2ewBPFsRmLfjGhAq9, activación confirmada por propietario, 0 avisos y 0 ejecuciones en comprobación posterior. Primera ejecución en piloto. Evidencia SQL 5279a675fb82f4093fa7c7720635cd565c9e4538 (rama docs/p819-applied-sql-evidence). No reabrir sin incidencia. Normas maestro #767 comentario 7245898750.
