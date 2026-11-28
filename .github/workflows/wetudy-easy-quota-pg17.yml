@@ -1,0 +1,25 @@
+name: Wetudy Easy quota isolation PG17
+on:
+  pull_request:
+    paths:
+      - 'docs/pilot/sql/231_listing_ai_quota_candidate.sql'
+      - 'scripts/qa/wetudy-easy-quota-pg17.sh'
+      - '.github/workflows/wetudy-easy-quota-pg17.yml'
+jobs:
+  ai-quota-race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: wetudy_synthetic_pg17
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/qa/wetudy-easy-quota-pg17.sh
