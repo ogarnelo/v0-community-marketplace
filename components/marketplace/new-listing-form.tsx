@@ -276,6 +276,11 @@ export default function NewListingForm({
   const [season, setSeason] = useState("");
   const [photos, setPhotos] = useState<PreviewFile[]>([]);
   const [photoError, setPhotoError] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [aiMessage, setAiMessage] = useState("");
+  const aiInFlight = useRef(false);
+  const aiRevision = useRef(0);
   const [submitError, setSubmitError] = useState("");
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [draftLoading, setDraftLoading] = useState(true);
@@ -392,6 +397,7 @@ export default function NewListingForm({
     [draftPayload, photos]
   );
   const hasUnsavedChanges = currentDraftSignature !== savedDraftSignature;
+  useEffect(() => { aiRevision.current += 1; }, [currentDraftSignature, loading, draftSaving, draftLoading, restoreDialogOpen]);
   const normalizedIsbnForQuality = isbn.replace(/[^0-9xX]/g, "");
   const listingQualityChecks = [
     { label: "Título descriptivo", done: title.trim().length >= 12 },
@@ -600,6 +606,49 @@ export default function NewListingForm({
       if (target?.file && target.previewUrl) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((_, i) => i !== index);
     });
+  };
+
+  const handleAiAssist = async () => {
+    if (aiInFlight.current || loading || draftLoading || draftSaving || restoreDialogOpen) return;
+    setAiError(""); setAiMessage("");
+    const fresh = photos.filter(p => p.file instanceof File).slice(0,2);
+    if (!fresh.length || fresh.some(p => !p.file || p.file.size > 2*1024*1024)) {
+      setAiError("Selecciona una o dos fotos nuevas de hasta 2 MB."); return;
+    }
+    aiInFlight.current = true;
+    const revision = aiRevision.current;
+    setAiLoading(true);
+    try {
+      const body = new FormData();
+      for (const p of fresh) if (p.file) body.append("photos",p.file);
+      const response = await fetch("/api/marketplace/ai-assist",{method:"POST",body,cache:"no-store"});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo analizar el material.");
+      if (revision !== aiRevision.current) {
+        setAiError("El borrador ha cambiado durante el análisis. No se ha modificado ningún dato."); return;
+      }
+      const s = result.suggestion;
+      if (!s || typeof s !== "object") throw new Error("No hay sugerencias.");
+      if (!title.trim() && typeof s.title === "string") setTitle(s.title);
+      if (!description.trim() && typeof s.description === "string") setDescription(s.description);
+      if (!selectedCategory && categories.includes(s.category)) {
+        suppressCategoryResetRef.current = true; setSelectedCategory(s.category);
+      }
+      if (!selectedGradeLevel && gradeLevels.includes(s.gradeLevel)) setSelectedGradeLevel(s.gradeLevel);
+      const category = selectedCategory || s.category;
+      if (category && (!s.category || category === s.category)) {
+        if (isBookCategory(category)) {
+          if (!isbn && typeof s.isbn === "string" && isValidIsbn(s.isbn)) setIsbn(s.isbn);
+          if (!publisher && typeof s.publisher === "string") setPublisher(s.publisher);
+        } else {
+          if (!brand && typeof s.brand === "string") setBrand(s.brand);
+          if (!model && typeof s.model === "string") setModel(s.model);
+        }
+      }
+      setAiMessage("Revisa las sugerencias antes de publicar. El estado, precio y modalidad no se modifican.");
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : "No se pudo analizar el material.");
+    } finally { aiInFlight.current=false; setAiLoading(false); }
   };
 
   const persistDraftPhotos = async (userId: string) => {
@@ -1036,7 +1085,7 @@ export default function NewListingForm({
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <form onSubmit={handleSubmit} onChangeCapture={() => { aiRevision.current += 1; }} className="flex flex-col gap-5">
           <input ref={fileInputRef} type="file" accept=".jpg,.jpeg,.png,.webp" multiple className="hidden" onChange={handleFilesSelected} />
 
           <SectionCard icon={<ImagePlus className="h-5 w-5" />} title="Fotos" description="Sube hasta 8 fotos. La primera será la principal y es obligatoria.">
@@ -1062,6 +1111,17 @@ export default function NewListingForm({
               })}
             </div>
             {photoError && <p className="mt-3 text-sm text-destructive">{photoError}</p>}
+            {process.env.NEXT_PUBLIC_AI_PUBLISH_PILOT === "true" && (
+              <div className="mt-4 rounded-2xl border p-4 space-y-2">
+                <p className="font-semibold">Wetudy Easy</p>
+                <p className="text-sm text-muted-foreground">Analiza hasta dos fotos nuevas. No incluyas caras, nombres ni otros datos personales. Al pulsar se envían al proveedor de IA; revisa las sugerencias antes de publicar.</p>
+                <Button type="button" variant="outline" onClick={handleAiAssist} disabled={aiLoading || loading || draftSaving || draftLoading || restoreDialogOpen || !photos.some(p=>p.file)}>
+                  {aiLoading ? "Analizando..." : "Completar con IA"}
+                </Button>
+                {aiError && <p role="alert" className="text-sm text-destructive">{aiError}</p>}
+                {aiMessage && <p role="status" className="text-sm">{aiMessage}</p>}
+              </div>
+            )}
           </SectionCard>
 
           <SectionCard icon={<Package className="h-5 w-5" />} title="Información básica" description="Explica qué es y el estado real del material.">
